@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Student Management - Practical 11</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; margin: 24px; background: #1e293b; color: #f8fafc; }
+    .container { max-width: 900px; margin: 0 auto; background: #334155; padding: 18px; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.6); }
+    h1 { margin-top: 0; color:#facc15; }
+    form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    input, select { padding: 8px; border: 1px solid #475569; border-radius: 4px; background:#1e293b; color:#f1f5f9; }
+    button { padding: 8px 12px; border: none; background: #f59e0b; color: #1e293b; border-radius: 4px; cursor: pointer; font-weight:bold; }
+    button.secondary { background: #64748b; color:#f8fafc; }
+    .row { display:flex; gap:8px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; background:#0f172a; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #334155; }
+    th { background:#1e293b; color:#facc15; }
+    td { color:#f1f5f9; }
+    .actions button { margin-right: 6px; }
+    .search { display:flex; gap:8px; margin-bottom:12px; }
+    .msg { padding: 8px; margin-top: 12px; border-radius: 4px; }
+    .msg.success { background: #166534; color: #bbf7d0; }
+    .msg.error { background: #7f1d1d; color: #fecaca; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Student Management - Practical 11</h1>
+    <div class="search">
+      <input id="searchInput" placeholder="Search by name or roll">
+      <button id="searchBtn">Search</button>
+      <button id="clearBtn" class="secondary">Clear</button>
+    </div>
+    <form id="addForm">
+      <input name="roll" id="roll" placeholder="Roll (eg R001)" required>
+      <input name="name" id="name" placeholder="Name" required>
+      <input name="email" id="email" placeholder="Email">
+      <input name="department" id="department" placeholder="Department">
+      <div style="grid-column: 1 / -1; text-align: right; margin-top:6px;">
+        <button type="submit">Add Student</button>
+      </div>
+    </form>
+    <div id="message"></div>
+    <table id="studentsTable">
+      <thead>
+        <tr><th>ID</th><th>Roll</th><th>Name</th><th>Email</th><th>Dept</th><th>Created</th><th>Actions</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <script>
+    const apiUrl = 'index.php';
+    function showMessage(text, type='success'){
+      const el = document.getElementById('message');
+      el.innerHTML = `<div class="msg ${type}">${text}</div>`;
+      setTimeout(()=> el.innerHTML = '', 4000);
+    }
+    async function fetchList(q=''){
+      setBusy(true);
+      try {
+        const url = apiUrl + '?action=list' + (q ? '&q=' + encodeURIComponent(q) : '');
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data.success){
+          renderTable(data.data);
+        } else {
+          showMessage('Failed to load list', 'error');
+        }
+      } catch (err) {
+        showMessage('Network error while loading list', 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+    function renderTable(rows){
+      const tbody = document.querySelector('#studentsTable tbody');
+      tbody.innerHTML = '';
+      if (!rows.length){
+        tbody.innerHTML = '<tr><td colspan="7">No students found</td></tr>';
+        return;
+      }
+      rows.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r.id}</td>
+          <td>${escapeHtml(r.roll)}</td>
+          <td>${escapeHtml(r.name)}</td>
+          <td>${escapeHtml(r.email || '')}</td>
+          <td>${escapeHtml(r.department || '')}</td>
+          <td>${r.created_at}</td>
+          <td class="actions">
+            <button onclick="deleteStudent(${r.id})" class="secondary">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+    function escapeHtml(s){
+      return String(s).replace(/[&<>\"]/g, function(c){
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+      });
+    }
+    document.getElementById('addForm').addEventListener('submit', async (e)=>{
+      e.preventDefault();
+      const rollEl = document.getElementById('roll');
+      const nameEl = document.getElementById('name');
+      const emailEl = document.getElementById('email');
+      const deptEl = document.getElementById('department');
+      const roll = rollEl.value.trim();
+      const name = nameEl.value.trim();
+      const email = emailEl.value.trim();
+      const department = deptEl.value.trim();
+      if (!roll || !name) { showMessage('Roll and Name required', 'error'); return; }
+      const payload = { roll, name, email, department };
+      setBusy(true);
+      try {
+        const res = await fetch(apiUrl + '?action=add', {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success){
+          showMessage('Student added (id ' + data.id + ')', 'success');
+          appendRow({ id: data.id, roll, name, email, department, created_at: new Date().toISOString().slice(0,19).replace('T',' ') });
+          document.getElementById('addForm').reset();
+        } else {
+          showMessage('Add failed: ' + (data.error || 'unknown'), 'error');
+        }
+      } catch (err) {
+        showMessage('Network error while adding', 'error');
+      } finally {
+        setBusy(false);
+      }
+    });
+    document.getElementById('searchBtn').addEventListener('click', ()=>{
+      const q = document.getElementById('searchInput').value.trim();
+      fetchList(q);
+    });
+    document.getElementById('clearBtn').addEventListener('click', ()=>{
+      document.getElementById('searchInput').value = '';
+      fetchList('');
+    });
+    async function deleteStudent(id){
+      if (!confirm('Delete student id ' + id + '?')) return;
+      setBusy(true);
+      try {
+        const res = await fetch(apiUrl + '?action=delete', {
+          method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id})
+        });
+        const data = await res.json();
+        if (data.success){
+          showMessage('Deleted');
+          const trs = Array.from(document.querySelectorAll('#studentsTable tbody tr'));
+          for (const tr of trs){
+            const cell = tr.querySelector('td');
+            if (cell && Number(cell.textContent) === Number(id)){
+              tr.remove();
+              break;
+            }
+          }
+          const tbody = document.querySelector('#studentsTable tbody');
+          if (!tbody.querySelector('tr')){
+            tbody.innerHTML = '<tr><td colspan="7">No students found</td></tr>';
+          }
+        } else {
+          showMessage('Delete failed: ' + (data.error || 'unknown'), 'error');
+        }
+      } catch (err) {
+        showMessage('Network error while deleting', 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+    function appendRow(r){
+      const tbody = document.querySelector('#studentsTable tbody');
+      const first = tbody.querySelector('tr');
+      if (first && first.children.length === 1) tbody.innerHTML = '';
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${r.id}</td>
+        <td>${escapeHtml(r.roll)}</td>
+        <td>${escapeHtml(r.name)}</td>
+        <td>${escapeHtml(r.email || '')}</td>
+        <td>${escapeHtml(r.department || '')}</td>
+        <td>${r.created_at}</td>
+        <td class="actions"><button onclick="deleteStudent(${r.id})" class="secondary">Delete</button></td>
+      `;
+      if (tbody.firstChild) tbody.insertBefore(tr, tbody.firstChild);
+      else tbody.appendChild(tr);
+    }
+    function setBusy(flag){
+      const els = document.querySelectorAll('button, input');
+      els.forEach(el => el.disabled = flag);
+    }
+    fetchList();
+  </script>
+</body>
+</html>
